@@ -1,0 +1,308 @@
+import { useEffect, useState } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { assignmentService, commentService, ratingService } from '@/services';
+import { useAuthStore } from '@/store/authStore';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Textarea, Label } from '@/components/ui/input';
+import { Spinner } from '@/components/ui/loading';
+import { ArrowLeft, MessageSquare, Star, CheckCircle, FileText, Link as LinkIcon, Download } from 'lucide-react';
+import { toast } from 'sonner';
+
+export default function TutorAssignmentDetail() {
+    const { id } = useParams();
+    const navigate = useNavigate();
+    const { user } = useAuthStore();
+    const [assignment, setAssignment] = useState(null);
+    const [comments, setComments] = useState([]);
+    const [ratings, setRatings] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [commentText, setCommentText] = useState('');
+    const [replyingTo, setReplyingTo] = useState(null);
+    const [replyText, setReplyText] = useState('');
+
+    useEffect(() => {
+        fetchAssignment();
+        fetchComments();
+        fetchRatings();
+    }, [id]);
+
+    const fetchAssignment = async () => {
+        try {
+            const response = await assignmentService.getById(id);
+            setAssignment(response.data.assignment);
+        } catch (error) {
+            toast.error('Failed to load assignment');
+            navigate('/tutor/assignments');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const fetchComments = async () => {
+        try {
+            const response = await commentService.getComments(id);
+            setComments(response.data.comments || []);
+        } catch (error) {
+            console.error('Failed to load comments:', error);
+        }
+    };
+
+    const fetchRatings = async () => {
+        try {
+            const response = await ratingService.getAssignmentRatings(id);
+            setRatings(response.data.ratings || []);
+        } catch (error) {
+            console.error('Failed to load ratings:', error);
+        }
+    };
+
+    const handleAddComment = async () => {
+        if (!commentText.trim()) return;
+
+        try {
+            await commentService.addComment(id, commentText);
+            toast.success('Comment added');
+            setCommentText('');
+            fetchComments();
+        } catch (error) {
+            toast.error('Failed to add comment');
+        }
+    };
+
+    const handleReply = async (parentCommentId) => {
+        if (!replyText.trim()) return;
+
+        try {
+            await commentService.replyToComment(parentCommentId, replyText);
+            toast.success('Reply added');
+            setReplyText('');
+            setReplyingTo(null);
+            fetchComments();
+        } catch (error) {
+            toast.error('Failed to add reply');
+        }
+    };
+
+    const handleMarkComplete = async (isComplete) => {
+        try {
+            await assignmentService.updateStatus(id, { isComplete });
+            toast.success(isComplete ? 'Assignment marked as complete' : 'Assignment marked as incomplete');
+            fetchAssignment();
+        } catch (error) {
+            toast.error('Failed to update assignment status');
+        }
+    };
+
+    if (loading) {
+        return (
+            <div className="flex items-center justify-center p-8">
+                <Spinner size="lg" />
+            </div>
+        );
+    }
+
+    if (!assignment) return null;
+
+    const userRating = ratings.find(r => r.ratedBy._id === user?._id);
+
+    return (
+        <div className="space-y-6">
+            <Button variant="ghost" onClick={() => navigate('/tutor/assignments')}>
+                <ArrowLeft className="h-4 w-4 mr-2" />
+                Back to Assignments
+            </Button>
+
+            <Card>
+                <CardHeader>
+                    <div className="flex items-start justify-between">
+                        <div className="flex-1">
+                            <CardTitle className="text-2xl">{assignment.title}</CardTitle>
+                            <CardDescription className="mt-2">
+                                {assignment.subject} • {assignment.class}
+                            </CardDescription>
+                        </div>
+                        {assignment.completionStatus?.isComplete ? (
+                            <span className="px-3 py-1 rounded-full text-sm bg-green-100 text-green-800">
+                                Completed
+                            </span>
+                        ) : (
+                            <Button onClick={() => handleMarkComplete(true)}>
+                                <CheckCircle className="h-4 w-4 mr-2" />
+                                Mark Complete
+                            </Button>
+                        )}
+                    </div>
+                </CardHeader>
+                <CardContent className="space-y-6">
+                    <div>
+                        <h3 className="font-semibold mb-2">Description</h3>
+                        <p className="text-muted-foreground whitespace-pre-wrap">{assignment.description}</p>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-4">
+                        <div>
+                            <h3 className="font-semibold mb-2">Posted By</h3>
+                            <p className="text-muted-foreground">
+                                {assignment.postedBy?.profile?.firstName} {assignment.postedBy?.profile?.lastName}
+                            </p>
+                        </div>
+                        {assignment.location && (
+                            <div>
+                                <h3 className="font-semibold mb-2">Location</h3>
+                                <p className="text-muted-foreground">{assignment.location}</p>
+                            </div>
+                        )}
+                        {assignment.assignmentDetails?.rate && (
+                            <div>
+                                <h3 className="font-semibold mb-2">Rate</h3>
+                                <p className="text-muted-foreground">${assignment.assignmentDetails.rate}/hr</p>
+                            </div>
+                        )}
+                    </div>
+
+                    {assignment.assignmentDetails?.timings && assignment.assignmentDetails.timings.length > 0 && (
+                        <div>
+                            <h3 className="font-semibold mb-2">Schedule</h3>
+                            <div className="space-y-2">
+                                {assignment.assignmentDetails.timings.map((timing, idx) => (
+                                    <div key={idx} className="text-sm text-muted-foreground">
+                                        {new Date(timing.date).toLocaleDateString()} • {timing.startTime} - {timing.endTime}
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
+                    {assignment.assignmentDetails?.files && assignment.assignmentDetails.files.length > 0 && (
+                        <div>
+                            <h3 className="font-semibold mb-2">Files</h3>
+                            <div className="space-y-2">
+                                {assignment.assignmentDetails.files.map((file, idx) => (
+                                    <a
+                                        key={idx}
+                                        href={file.fileUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="flex items-center gap-2 p-2 border rounded hover:bg-muted"
+                                    >
+                                        <FileText className="h-4 w-4" />
+                                        <span className="text-sm">{file.fileName}</span>
+                                        <Download className="h-4 w-4 ml-auto" />
+                                    </a>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
+                    {assignment.assignmentDetails?.googleDriveLinks && assignment.assignmentDetails.googleDriveLinks.length > 0 && (
+                        <div>
+                            <h3 className="font-semibold mb-2">Google Drive Links</h3>
+                            <div className="space-y-2">
+                                {assignment.assignmentDetails.googleDriveLinks.map((link, idx) => (
+                                    <a
+                                        key={idx}
+                                        href={link.link}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="flex items-center gap-2 p-2 border rounded hover:bg-muted"
+                                    >
+                                        <LinkIcon className="h-4 w-4" />
+                                        <span className="text-sm">{link.description || link.link}</span>
+                                    </a>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </CardContent>
+            </Card>
+
+            <Card>
+                <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                        <MessageSquare className="h-5 w-5" />
+                        Comments
+                    </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                    <div className="space-y-2">
+                        <Textarea
+                            placeholder="Add a comment..."
+                            value={commentText}
+                            onChange={(e) => setCommentText(e.target.value)}
+                            rows={3}
+                        />
+                        <Button onClick={handleAddComment} size="sm">
+                            Post Comment
+                        </Button>
+                    </div>
+
+                    <div className="space-y-4 mt-6">
+                        {comments.map((comment) => (
+                            <div key={comment._id} className="border-l-2 pl-4 space-y-2">
+                                <div className="flex items-start justify-between">
+                                    <div>
+                                        <p className="font-medium">
+                                            {comment.userId?.profile?.firstName} {comment.userId?.profile?.lastName}
+                                        </p>
+                                        <p className="text-sm text-muted-foreground">
+                                            {new Date(comment.createdAt).toLocaleString()}
+                                        </p>
+                                    </div>
+                                </div>
+                                <p className="text-sm">{comment.commentText}</p>
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => setReplyingTo(replyingTo === comment._id ? null : comment._id)}
+                                >
+                                    Reply
+                                </Button>
+
+                                {replyingTo === comment._id && (
+                                    <div className="ml-4 space-y-2">
+                                        <Textarea
+                                            placeholder="Write a reply..."
+                                            value={replyText}
+                                            onChange={(e) => setReplyText(e.target.value)}
+                                            rows={2}
+                                        />
+                                        <div className="flex gap-2">
+                                            <Button onClick={() => handleReply(comment._id)} size="sm">
+                                                Post Reply
+                                            </Button>
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                onClick={() => {
+                                                    setReplyingTo(null);
+                                                    setReplyText('');
+                                                }}
+                                            >
+                                                Cancel
+                                            </Button>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {comment.replies && comment.replies.length > 0 && (
+                                    <div className="ml-4 space-y-2 mt-2">
+                                        {comment.replies.map((reply) => (
+                                            <div key={reply._id} className="border-l-2 pl-4 py-2">
+                                                <p className="font-medium text-sm">
+                                                    {reply.userId?.profile?.firstName} {reply.userId?.profile?.lastName}
+                                                </p>
+                                                <p className="text-sm text-muted-foreground">{reply.commentText}</p>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        ))}
+                    </div>
+                </CardContent>
+            </Card>
+        </div>
+    );
+}
+
